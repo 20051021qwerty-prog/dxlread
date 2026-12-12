@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>dxlread</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 顶部工具栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-sidebar" class="icon-btn" title="侧边栏 (大纲/文件/最近) [Ctrl+B]">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><line x1="7.5" y1="3.5" x2="7.5" y2="16.5"/></svg>
+        </button>
+        <button id="btn-open-file" class="icon-btn" title="打开 Markdown 文件 [Ctrl+O]">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.7 1.8H16A1.5 1.5 0 0 1 17.5 7.3v7.2A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9z"/></svg>
+        </button>
+        <button id="btn-new-file" class="icon-btn" title="新建空白文档 [Ctrl+N]">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3.5h6.5L15.5 7.5V16.5h-10.5z"/><path d="M11.5 3.5v4h4"/><line x1="10" y1="9.5" x2="10" y2="13.5"/><line x1="8" y1="11.5" x2="12" y2="11.5"/></svg>
+        </button>
+        <button id="btn-mobile-doc-title" class="mobile-title-btn" title="切换已打开文档">dxlread</button>
+      </div>
+
+      <!-- 模式切换：阅读 / 直接编辑(所见即所得) / 分栏 / 源码 -->
+      <div class="topbar-center">
+        <div class="mode-switch" role="group" aria-label="视图模式">
+          <button class="mode-btn active" data-mode="read" title="纯阅读模式 (双击文字可直接修改)">阅读</button>
+          <button class="mode-btn" data-mode="wysiwyg" title="直接在阅读界面修改文字，无需懂 Markdown 语法">轻编辑</button>
+          <button class="mode-btn mode-split-btn" data-mode="split" title="左侧源码 + 右侧实时预览">分栏</button>
+          <button class="mode-btn" data-mode="edit" title="纯 Markdown 源码编辑">源码</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-save" class="icon-btn hidden" title="保存文档 [Ctrl+S]">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 3.5h9.5l3 3V16.5H4z"/><rect x="6.5" y="3.5" width="5.5" height="4"/><rect x="6.5" y="11" width="7" height="5.5"/></svg>
+        </button>
+        <button id="btn-search" class="icon-btn" title="文档内搜索 [Ctrl+F]">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.2"/><line x1="13" y1="13" x2="16.8" y2="16.8"/></svg>
+        </button>
+        <div class="dropdown-wrap">
+          <button id="btn-export" class="icon-btn" title="导出 PDF / HTML / 长图">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3.5v8.5"/><path d="M6.8 6.8L10 3.5l3.2 3.3"/><path d="M4 13v2.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V13"/></svg>
+          </button>
+          <div id="export-menu" class="popover-menu hidden">
+            <button class="menu-item" data-export="pdf">导出为 PDF</button>
+            <button class="menu-item" data-export="html">导出单文件 HTML</button>
+            <button class="menu-item" data-export="png">导出为 PNG 长图</button>
+            <button id="menu-share-md" class="menu-item android-only hidden" data-export="share">分享 Markdown 原文</button>
+          </div>
+        </div>
+        <div class="dropdown-wrap">
+          <button id="btn-settings" class="icon-btn" title="排版主题与文件关联设置">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.7"/><path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"/></svg>
+          </button>
+          <!-- 外观与偏好设置弹层 -->
+          <div id="settings-panel" class="settings-popover hidden">
+            <div class="settings-section">
+              <div class="settings-label">外观主题</div>
+              <div class="theme-picker">
+                <button class="theme-chip" data-theme-choice="system">跟随系统</button>
+                <button class="theme-chip" data-theme-choice="light">亮色</button>
+                <button class="theme-chip" data-theme-choice="sepia">护眼</button>
+                <button class="theme-chip" data-theme-choice="dark">暗色</button>
+              </div>
+            </div>
+            <div class="settings-section">
+              <div class="settings-row">
+                <span id="label-font-size">字号（也支持 Ctrl+滚轮）</span>
+                <span id="val-font-size" class="settings-val">16px</span>
+              </div>
+              <input id="range-font-size" type="range" min="12" max="32" step="1" value="16" />
+            </div>
+            <div class="settings-section">
+              <div class="settings-row">
+                <span>行距</span>
+                <span id="val-line-height" class="settings-val">1.75</span>
+              </div>
+              <input id="range-line-height" type="range" min="1.4" max="2.2" step="0.05" value="1.75" />
+            </div>
+            <div class="settings-section">
+              <div class="settings-row">
+                <span>正文页宽</span>
+                <span id="val-page-width" class="settings-val">820px</span>
+              </div>
+              <input id="range-page-width" type="range" min="640" max="1200" step="20" value="820" />
+            </div>
+            <div class="settings-section settings-toggle-row">
+              <label for="chk-autosave">编辑时自动保存</label>
+              <input id="chk-autosave" type="checkbox" checked />
+            </div>
+            <div id="settings-assoc-section" class="settings-section settings-divider">
+              <div class="settings-label">Windows 文件关联（免管理员）</div>
+              <div id="assoc-status-text" class="assoc-status">状态检测中…</div>
+              <div class="assoc-actions">
+                <button id="btn-assoc-register" class="btn-primary-sm">一键关联 .md</button>
+                <button id="btn-assoc-unregister" class="btn-ghost-sm">取消关联</button>
+              </div>
+              <button id="btn-open-default-apps" class="link-btn hidden">在系统“默认应用”中设为默认</button>
+            </div>
+            <div id="settings-android-storage-section" class="settings-section settings-divider hidden">
+              <div class="settings-label">本地文件与相对图片访问（可选）</div>
+              <div id="android-storage-status" class="assoc-status">状态检测中…</div>
+              <div class="assoc-actions">
+                <button id="btn-android-storage-grant" class="btn-primary-sm">授予全部文件权限</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 多标签页栏（桌面/平板显示） -->
+    <nav id="tabbar" class="tabbar hidden" aria-label="已打开文档"></nav>
+
+    <!-- 外部修改提醒横幅 -->
+    <div id="external-change-bar" class="notice-bar hidden">
+      <span>当前文档已在外部程序修改，是否重新加载？</span>
+      <div class="notice-actions">
+        <button id="btn-reload-external" class="btn-primary-sm">重新加载</button>
+        <button id="btn-dismiss-external" class="btn-ghost-sm">暂不加载</button>
+      </div>
+    </div>
+
+    <!-- 文档内搜索浮栏 -->
+    <div id="search-bar" class="search-bar hidden">
+      <input id="search-input" type="text" placeholder="搜索文档内容…" autocomplete="off" />
+      <span id="search-count" class="search-count">0 / 0</span>
+      <button id="btn-search-prev" class="icon-btn-sm" title="上一个 [Shift+Enter]">↑</button>
+      <button id="btn-search-next" class="icon-btn-sm" title="下一个 [Enter]">↓</button>
+      <button id="btn-search-close" class="icon-btn-sm" title="关闭 [Esc]">✕</button>
+    </div>
+
+    <!-- 主内容区 -->
+    <div class="workspace">
+      <!-- 侧边栏遮罩（平板/手机抽屉态） -->
+      <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+      <!-- 侧边栏：大纲 / 同目录 / 最近 -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-tabs">
+          <button class="sidebar-tab active" data-side="toc">大纲</button>
+          <button class="sidebar-tab" data-side="folder">同目录</button>
+          <button class="sidebar-tab" data-side="recent">最近</button>
+        </div>
+        <div class="sidebar-body">
+          <div id="pane-toc" class="side-pane active">
+            <div class="empty-hint">打开文档后自动提取标题大纲</div>
+          </div>
+          <div id="pane-folder" class="side-pane">
+            <div class="folder-actions">
+              <button id="btn-open-folder" class="btn-ghost-sm full-w">打开文件夹…</button>
+              <button id="btn-sidebar-new-file" class="btn-ghost-sm full-w mobile-only-block" style="margin-top:6px;">新建空白文档</button>
+            </div>
+            <div id="folder-file-list" class="file-list">
+              <div class="empty-hint">打开本地文件或文件夹后显示同目录 .md</div>
+            </div>
+          </div>
+          <div id="pane-recent" class="side-pane">
+            <div id="recent-file-list" class="file-list">
+              <div class="empty-hint">暂无最近阅读记录</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 主阅读与编辑舞台 -->
+      <main id="stage" class="stage">
+        <!-- 空状态欢迎页 -->
+        <section id="welcome-view" class="welcome-view">
+          <div class="welcome-card">
+            <div class="welcome-brand">
+              <div class="brand-badge">MD</div>
+              <div>
+                <h1>dxlread</h1>
+                <p>轻量级 Markdown 阅读与编辑工具</p>
+              </div>
+            </div>
+            <div class="welcome-actions">
+              <button id="welcome-open-file" class="btn-primary">打开 Markdown 文件</button>
+              <button id="welcome-open-folder" class="btn-secondary">打开文件夹</button>
+              <button id="welcome-new-file" class="btn-secondary">新建空白文档</button>
+            </div>
+            <p id="welcome-tip" class="welcome-tip">支持直接将 `.md` 文件或文件夹拖拽到窗口中打开，或通过右上角设置一键关联双击打开。</p>
+            <div id="welcome-recent-wrap" class="welcome-recent hidden">
+              <div class="welcome-recent-title">最近阅读</div>
+              <div id="welcome-recent-list" class="welcome-recent-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 文档容器 -->
+        <section id="doc-view" class="doc-view mode-read hidden">
+          <!-- 编辑区 -->
+          <div id="editor-pane" class="editor-pane">
+            <!-- 快捷格式工具栏（手机触控 & 桌面快捷通用） -->
+            <div id="format-toolbar" class="format-toolbar" role="toolbar" aria-label="Markdown 快捷格式">
+              <button type="button" data-fmt="undo" title="撤销 [Ctrl+Z]">↶</button>
+              <button type="button" data-fmt="redo" title="重做 [Ctrl+Y]">↷</button>
+              <span class="fmt-sep"></span>
+              <button type="button" data-fmt="h1" title="一级标题">H1</button>
+              <button type="button" data-fmt="h2" title="二级标题">H2</button>
+              <button type="button" data-fmt="h3" title="三级标题">H3</button>
+              <button type="button" data-fmt="bold" title="加粗 [Ctrl+B]"><b>B</b></button>
+              <button type="button" data-fmt="italic" title="斜体 [Ctrl+I]"><i>I</i></button>
+              <button type="button" data-fmt="strike" title="删除线"><s>S</s></button>
+              <button type="button" data-fmt="inlineCode" title="行内代码">`c`</button>
+              <button type="button" data-fmt="codeBlock" title="代码块">{ }</button>
+              <button type="button" data-fmt="quote" title="引用">”</button>
+              <button type="button" data-fmt="ul" title="无序列表">•</button>
+              <button type="button" data-fmt="task" title="任务列表">☑</button>
+              <button type="button" data-fmt="link" title="插入链接">链</button>
+              <button type="button" data-fmt="table" title="插入表格">表</button>
+              <button type="button" data-fmt="indent" title="增加缩进">⇥</button>
+              <button type="button" data-fmt="hr" title="分隔线">—</button>
+            </div>
+            <textarea id="editor-textarea" class="editor-textarea" spellcheck="false" placeholder="在此输入 Markdown 内容…"></textarea>
+          </div>
+
+          <!-- 阅读/预览与所见即所得轻编辑区 -->
+          <div id="reader-pane-wrap" class="reader-pane-wrap">
+            <!-- 所见即所得快捷格式栏（仅轻编辑模式显示，零 Markdown 语法） -->
+            <div id="wysiwyg-toolbar" class="format-toolbar wysiwyg-toolbar hidden" role="toolbar" aria-label="直接编辑格式栏">
+              <button type="button" data-wfmt="undo" title="撤销 [Ctrl+Z]">↶</button>
+              <button type="button" data-wfmt="redo" title="重做 [Ctrl+Y]">↷</button>
+              <span class="fmt-sep"></span>
+              <button type="button" data-wfmt="p" title="普通正文">正文</button>
+              <button type="button" data-wfmt="h1" title="大标题">H1</button>
+              <button type="button" data-wfmt="h2" title="中标题">H2</button>
+              <button type="button" data-wfmt="h3" title="小标题">H3</button>
+              <span class="fmt-sep"></span>
+              <button type="button" data-wfmt="bold" title="加粗 [Ctrl+B]"><b>B</b></button>
+              <button type="button" data-wfmt="italic" title="斜体 [Ctrl+I]"><i>I</i></button>
+              <button type="button" data-wfmt="strike" title="删除线"><s>S</s></button>
+              <button type="button" data-wfmt="inlineCode" title="等宽代码">代码</button>
+              <button type="button" data-wfmt="quote" title="引用段落">”</button>
+              <button type="button" data-wfmt="ul" title="无序列表">•</button>
+              <button type="button" data-wfmt="ol" title="编号列表">1.</button>
+              <button type="button" data-wfmt="task" title="插入待办勾选">☑</button>
+              <button type="button" data-wfmt="hr" title="插入分隔线">—</button>
+              <span class="wysiwyg-hint">点击文字即可直接增删修改</span>
+            </div>
+            <div id="reader-pane" class="reader-pane">
+              <article id="markdown-article" class="markdown-body"></article>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- 底部状态栏 -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <button id="status-path" class="status-path-btn" title="点击在资源管理器中定位">未打开文档</button>
+      </div>
+      <div class="status-right">
+        <span id="status-save" class="status-item"></span>
+        <span id="status-words" class="status-item"></span>
+        <span id="status-readtime" class="status-item"></span>
+        <span id="status-meta" class="status-item hide-mobile"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 移动端已打开文档快速切换弹层 -->
+  <div id="mobile-tabs-sheet" class="sheet-overlay hidden">
+    <div class="sheet-card">
+      <div class="sheet-header">
+        <span>已打开文档</span>
+        <button id="btn-close-sheet" class="icon-btn-sm">✕</button>
+      </div>
+      <div id="mobile-tabs-list" class="sheet-list"></div>
+    </div>
+  </div>
+
+  <!-- 图片放大灯箱 -->
+  <div id="lightbox" class="lightbox hidden">
+    <img id="lightbox-img" alt="预览图片" />
+  </div>
+
+  <!-- 轻量提示 Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

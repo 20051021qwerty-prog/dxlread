@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 简洁文档卡片与 Markdown 标识 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,26h30l14,14v42c0,3.3 -2.7,6 -6,6H32c-3.3,0 -6,-2.7 -6,-6V32C26,28.7 28.7,26 32,26z" />
+    <path
+        android:fillColor="#DBEAFE"
+        android:pathData="M62,26l14,14H66c-2.2,0 -4,-1.8 -4,-4V26z" />
+    <!-- 字母 M 折线 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2563EB"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,68V48l9,11l9,-11v20" />
+    <!-- 向下箭头（Markdown 标志） -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1D4ED8"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M66,48v18M60,60l6,7l6,-7" />
+</vector>

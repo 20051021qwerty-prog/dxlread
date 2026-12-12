@@ -1,0 +1,21 @@
+# Node & 前端构建产物
+web/node_modules/
+dist/
+
+# Windows 本地依赖包与构建临时物
+windows/packages/
+windows/*.exe
+
+# Android 构建缓存与自动同步的 Web 资源（CI 构建时由 web/build.mjs 自动生成）
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/app/
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
