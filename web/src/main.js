@@ -110,7 +110,11 @@ const els = {
   mobileTabsList: $('mobile-tabs-list'),
   btnCloseSheet: $('btn-close-sheet'),
   lightbox: $('lightbox'),
+  lightboxStage: $('lightbox-stage'),
   lightboxImg: $('lightbox-img'),
+  lightboxZoomLabel: $('lightbox-zoom-label'),
+  btnLightboxReset: $('btn-lightbox-reset'),
+  btnLightboxClose: $('btn-lightbox-close'),
   toast: $('toast'),
 };
 
@@ -488,7 +492,8 @@ async function openFileByPath(filePath) {
       id: 'tab_' + (tabSeq++),
       path: data.path,
       name: data.name || getBaseName(data.path),
-      dir: data.dir || getDirName(data.path),
+      // content:// 单文件打开时不能用展示用友好目录名充当真实路径
+      dir: data.dir || (/^content:\/\//i.test(data.path || '') ? '' : getDirName(data.path)),
       content: data.content || '',
       savedContent: data.content || '',
       dirty: false,
@@ -1495,15 +1500,224 @@ function bindEvents() {
       return;
     }
 
-    // 4. 图片点击放大灯箱（轻编辑模式下不弹灯箱方便选中）
+    // 4. 图片或 Mermaid 流程图点击放大灯箱（支持双指缩放与拖动；轻编辑模式下不弹灯箱方便选中）
     const img = e.target.closest('img');
     if (img && img.src && state.mode !== 'wysiwyg') {
-      els.lightboxImg.src = img.src;
-      els.lightbox.classList.remove('hidden');
+      openLightbox(img.src);
+      return;
+    }
+
+    const mermaidSvg = e.target.closest('.mermaid-block svg');
+    if (mermaidSvg && state.mode !== 'wysiwyg') {
+      try {
+        const xml = new XMLSerializer().serializeToString(mermaidSvg);
+        const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+        openLightbox(svgUrl);
+      } catch (_) {}
     }
   });
 
-  els.lightbox.addEventListener('click', () => els.lightbox.classList.add('hidden'));
+  // 图片加载失败友好提示（捕获阶段，因 img error 不冒泡）
+  els.article.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || img.dataset.errHandled === '1') return;
+    img.dataset.errHandled = '1';
+    const rawSrc = img.getAttribute('data-raw-src') || img.getAttribute('src') || '';
+    const isRemote = /^https?:\/\//i.test(rawSrc);
+    const card = document.createElement('div');
+    card.className = 'img-error-card';
+    const title = document.createElement('div');
+    title.textContent = isRemote ? '网络图片加载失败' : '本地图片未能加载';
+    const pathEl = document.createElement('div');
+    pathEl.className = 'img-error-path';
+    pathEl.textContent = rawSrc;
+    card.append(title, pathEl);
+    if (!isRemote && platform === 'android') {
+      const hint = document.createElement('div');
+      hint.className = 'img-error-hint';
+      hint.textContent = '提示：请在右上角“设置”开启“全部文件权限”，或通过“打开文件夹”打开文档所在目录。';
+      card.appendChild(hint);
+    }
+    img.replaceWith(card);
+  }, true);
+
+  // === 灯箱：双指捏合缩放（1x–6x）+ 单指拖动平移 + 双击缩放复位 ===
+  const lb = {
+    scale: 1,
+    x: 0,
+    y: 0,
+    mode: null, // 'drag' | 'pinch'
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
+    startDist: 0,
+    startScale: 1,
+    lastTapAt: 0,
+  };
+
+  function renderLightboxTransform() {
+    if (lb.scale <= 1.01) {
+      lb.scale = 1;
+      lb.x = 0;
+      lb.y = 0;
+    }
+    els.lightboxImg.style.transform = `translate3d(${lb.x}px, ${lb.y}px, 0) scale(${lb.scale})`;
+    if (els.lightboxZoomLabel) {
+      els.lightboxZoomLabel.textContent = Math.round(lb.scale * 100) + '%';
+    }
+  }
+
+  function resetLightboxTransform() {
+    lb.scale = 1;
+    lb.x = 0;
+    lb.y = 0;
+    renderLightboxTransform();
+  }
+
+  function openLightbox(src) {
+    els.lightboxImg.src = src;
+    resetLightboxTransform();
+    els.lightbox.classList.remove('hidden');
+  }
+
+  function closeLightbox() {
+    els.lightbox.classList.add('hidden');
+    resetLightboxTransform();
+  }
+
+  function touchDistance(t1, t2) {
+    return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+  }
+
+  if (els.btnLightboxClose) els.btnLightboxClose.addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+  if (els.btnLightboxReset) els.btnLightboxReset.addEventListener('click', (e) => { e.stopPropagation(); resetLightboxTransform(); });
+
+  // 桌面端滚轮缩放灯箱 + 鼠标拖拽
+  els.lightboxStage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    lb.scale = Math.max(1, Math.min(6, lb.scale * factor));
+    renderLightboxTransform();
+  }, { passive: false });
+
+  els.lightboxStage.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    if (lb.scale > 1.1) {
+      resetLightboxTransform();
+    } else {
+      lb.scale = 2.5;
+      lb.x = 0;
+      lb.y = 0;
+      renderLightboxTransform();
+    }
+  });
+
+  els.lightboxStage.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      lb.mode = 'pinch';
+      lb.startDist = Math.max(10, touchDistance(e.touches[0], e.touches[1]));
+      lb.startScale = lb.scale;
+      lb.startX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      lb.startY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      lb.originX = lb.x;
+      lb.originY = lb.y;
+    } else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lb.lastTapAt < 280) {
+        e.preventDefault();
+        lb.lastTapAt = 0;
+        if (lb.scale > 1.1) resetLightboxTransform();
+        else { lb.scale = 2.5; lb.x = 0; lb.y = 0; renderLightboxTransform(); }
+        return;
+      }
+      lb.lastTapAt = now;
+      if (lb.scale > 1.02) {
+        lb.mode = 'drag';
+        lb.startX = e.touches[0].clientX;
+        lb.startY = e.touches[0].clientY;
+        lb.originX = lb.x;
+        lb.originY = lb.y;
+      } else {
+        lb.mode = null;
+      }
+    }
+  }, { passive: false });
+
+  els.lightboxStage.addEventListener('touchmove', (e) => {
+    if (lb.mode === 'pinch' && e.touches.length === 2) {
+      e.preventDefault();
+      const dist = touchDistance(e.touches[0], e.touches[1]);
+      lb.scale = Math.max(1, Math.min(6, lb.startScale * (dist / lb.startDist)));
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      lb.x = lb.originX + (midX - lb.startX);
+      lb.y = lb.originY + (midY - lb.startY);
+      renderLightboxTransform();
+    } else if (lb.mode === 'drag' && e.touches.length === 1 && lb.scale > 1.02) {
+      e.preventDefault();
+      lb.x = lb.originX + (e.touches[0].clientX - lb.startX);
+      lb.y = lb.originY + (e.touches[0].clientY - lb.startY);
+      renderLightboxTransform();
+    }
+  }, { passive: false });
+
+  els.lightboxStage.addEventListener('touchend', (e) => {
+    if (e.touches.length === 0) {
+      lb.mode = null;
+    } else if (e.touches.length === 1 && lb.scale > 1.02) {
+      lb.mode = 'drag';
+      lb.startX = e.touches[0].clientX;
+      lb.startY = e.touches[0].clientY;
+      lb.originX = lb.x;
+      lb.originY = lb.y;
+    }
+  });
+
+  // 桌面端鼠标点击空白背景关闭（未放大时）
+  els.lightboxStage.addEventListener('click', (e) => {
+    if (e.target === els.lightboxStage && lb.scale <= 1.02) {
+      closeLightbox();
+    }
+  });
+
+  // === 正文阅读区：双指捏合实时缩放字号（保持顶栏底栏稳固、正文自动重排） ===
+  let pinchState = null;
+  els.readerPane.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      pinchState = {
+        startDist: Math.max(20, touchDistance(e.touches[0], e.touches[1])),
+        startFontSize: state.config.fontSize || 16,
+        lastApplied: state.config.fontSize || 16,
+      };
+    } else {
+      pinchState = null;
+    }
+  }, { passive: true });
+
+  els.readerPane.addEventListener('touchmove', (e) => {
+    if (!pinchState || e.touches.length !== 2) return;
+    e.preventDefault();
+    const dist = touchDistance(e.touches[0], e.touches[1]);
+    const ratio = dist / pinchState.startDist;
+    const nextSize = Math.round(Math.max(12, Math.min(36, pinchState.startFontSize * ratio)));
+    if (nextSize !== pinchState.lastApplied) {
+      pinchState.lastApplied = nextSize;
+      state.config.fontSize = nextSize;
+      scheduleTypographyFrame();
+      showToast(`字号：${nextSize}px`, 850);
+    }
+  }, { passive: false });
+
+  els.readerPane.addEventListener('touchend', (e) => {
+    if (pinchState && e.touches.length < 2) {
+      if (pinchState.lastApplied !== pinchState.startFontSize) {
+        scheduleSaveConfig();
+      }
+      pinchState = null;
+    }
+  });
 
   // 滚动位置记忆 + TOC 跟随高亮
   els.readerPane.addEventListener('scroll', () => {
@@ -1627,12 +1841,26 @@ function bindEvents() {
     }
   });
 
-  onNativeEvent('storage-permission-changed', (data) => {
+  onNativeEvent('storage-permission-changed', async (data) => {
     renderAndroidStorageStatus(data);
     if (data && data.granted) {
-      const tab = getActiveTab();
-      if (tab && tab.dir) {
-        loadSiblingFiles(tab.dir);
+      // 授予全部文件权限后，尝试把当前打开的 content:// 标签升级为真实路径并重新渲染图片
+      for (const tab of state.tabs) {
+        if (tab.path && /^content:\/\//i.test(tab.path)) {
+          try {
+            const refreshed = await invoke('readFile', { path: tab.path });
+            if (refreshed && refreshed.path) {
+              tab.path = refreshed.path;
+              tab.dir = refreshed.dir || (/^content:\/\//i.test(refreshed.path) ? '' : getDirName(refreshed.path));
+            }
+          } catch (_) {}
+        }
+      }
+      const active = getActiveTab();
+      if (active) {
+        if (active.dir) loadSiblingFiles(active.dir);
+        renderTabs();
+        updateStatusBar();
         renderActiveDocument(false);
       }
     }

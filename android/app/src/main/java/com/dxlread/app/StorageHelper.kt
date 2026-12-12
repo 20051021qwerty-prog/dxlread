@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.WebResourceResponse
 import androidx.core.content.ContextCompat
@@ -109,15 +110,22 @@ class StorageHelper(private val context: Context) {
     fun readFile(pathOrUri: String): JSONObject {
         if (pathOrUri.isBlank()) throw IllegalArgumentException("缺少文件路径")
 
-        if (isContentUri(pathOrUri)) {
-            val uri = Uri.parse(pathOrUri)
+        // 若已获得全部文件访问权限，尝试把 content:// URI 升级为真实路径以自动支持相对图片与同目录浏览
+        val effectivePath = if (isContentUri(pathOrUri)) {
+            normalizeOpenedUri(Uri.parse(pathOrUri))
+        } else {
+            pathOrUri
+        }
+
+        if (isContentUri(effectivePath)) {
+            val uri = Uri.parse(effectivePath)
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: throw FileNotFoundException("无法读取文件：$pathOrUri")
+                ?: throw FileNotFoundException("无法读取文件：$effectivePath")
             val content = decodeTextSmart(bytes)
             val meta = queryContentMeta(uri)
-            val parentDir = findTreeDirForDoc(pathOrUri)
+            val parentDir = findTreeDirForDoc(effectivePath)
             return JSONObject().apply {
-                put("path", pathOrUri)
+                put("path", effectivePath)
                 put("name", meta.name)
                 put("dir", parentDir)
                 put("content", content)
@@ -127,9 +135,9 @@ class StorageHelper(private val context: Context) {
             }
         }
 
-        val file = File(pathOrUri)
+        val file = File(effectivePath)
         if (!file.exists() || !file.isFile) {
-            throw FileNotFoundException("文件不存在：$pathOrUri")
+            throw FileNotFoundException("文件不存在：$effectivePath")
         }
         val bytes = file.readBytes()
         val content = decodeTextSmart(bytes)
@@ -242,7 +250,24 @@ class StorageHelper(private val context: Context) {
                         return WebResourceResponse(mime, null, 200, "OK", corsHeaders, stream)
                     }
                 } else {
-                    val file = File(rawPath)
+                    val normalizedPath = rawPath.replace('\\', '/')
+                    var file = File(normalizedPath)
+                    if (!file.exists()) {
+                        // 兜底：尝试 URL 解码一次（防止路径中中文或空格被二次编码）
+                        val decoded = try { URLDecoder.decode(normalizedPath, "UTF-8") } catch (_: Exception) { normalizedPath }
+                        if (decoded != normalizedPath) file = File(decoded)
+                    }
+                    if (!file.exists()) {
+                        // 兜底：同目录忽略大小写匹配文件名
+                        val parent = file.parentFile
+                        val targetName = file.name
+                        if (parent != null && parent.isDirectory) {
+                            val match = parent.listFiles()?.firstOrNull {
+                                it.isFile && it.name.equals(targetName, ignoreCase = true)
+                            }
+                            if (match != null) file = match
+                        }
+                    }
                     if (file.exists() && file.isFile && file.canRead()) {
                         val mime = guessMimeByName(file.name)
                         return WebResourceResponse(
@@ -313,7 +338,8 @@ class StorageHelper(private val context: Context) {
     private fun openRelativeInSafTree(treeUriStr: String, rawRel: String): Pair<InputStream, String>? {
         val treeUri = Uri.parse(treeUriStr)
         var current = DocumentFile.fromTreeUri(context, treeUri) ?: return null
-        val cleaned = rawRel
+        val decodedRel = try { URLDecoder.decode(rawRel, "UTF-8") } catch (_: Exception) { rawRel }
+        val cleaned = decodedRel
             .replace('\\', '/')
             .split('/')
             .filter { it.isNotEmpty() && it != "." }
@@ -322,7 +348,9 @@ class StorageHelper(private val context: Context) {
             if (segment == "..") {
                 current = current.parentFile ?: return null
             } else {
-                current = current.findFile(segment) ?: return null
+                current = current.findFile(segment)
+                    ?: current.listFiles().firstOrNull { it.name.equals(segment, ignoreCase = true) }
+                    ?: return null
             }
         }
         if (!current.isFile) return null
@@ -352,12 +380,97 @@ class StorageHelper(private val context: Context) {
     }
 
     private fun tryResolveRealPath(uri: Uri): String? {
-        return try {
-            if ("com.android.externalstorage.documents" == uri.authority) {
+        try {
+            val authority = uri.authority ?: ""
+
+            // 1. 系统 ExternalStorage DocumentsProvider (SAF 主存储 / SD 卡)
+            if (authority == "com.android.externalstorage.documents") {
                 val docId = DocumentsContract.getDocumentId(uri)
-                resolveExternalStorageDocId(docId)
-            } else {
-                null
+                resolveExternalStorageDocId(docId)?.let { return it }
+            }
+
+            // 2. 系统 Downloads DocumentsProvider
+            if (authority == "com.android.providers.downloads.documents") {
+                val docId = DocumentsContract.getDocumentId(uri)
+                if (docId.startsWith("raw:")) {
+                    val raw = docId.removePrefix("raw:")
+                    if (File(raw).exists()) return raw
+                }
+                val numId = docId.removePrefix("msf:").toLongOrNull()
+                if (numId != null) {
+                    val contentUri = Uri.withAppendedPath(
+                        MediaStore.Files.getContentUri("external"),
+                        numId.toString()
+                    )
+                    queryDataColumn(contentUri)?.let { if (File(it).exists()) return it }
+                }
+            }
+
+            // 3. 系统 MediaStore DocumentsProvider
+            if (authority == "com.android.providers.media.documents") {
+                val docId = DocumentsContract.getDocumentId(uri)
+                val parts = docId.split(":", limit = 2)
+                if (parts.size == 2) {
+                    val numId = parts[1].toLongOrNull()
+                    if (numId != null) {
+                        val contentUri = Uri.withAppendedPath(
+                            MediaStore.Files.getContentUri("external"),
+                            numId.toString()
+                        )
+                        queryDataColumn(contentUri)?.let { if (File(it).exists()) return it }
+                    }
+                }
+            }
+
+            // 4. 通用 _data 列查询（MediaStore 与部分第三方文件管理器支持）
+            queryDataColumn(uri)?.let { if (File(it).exists()) return it }
+
+            // 5. 国产手机文件管理器 FileProvider 常见路径前缀还原（小米/华为/OPPO/vivo/三星/MT等）
+            val rawPath = try { URLDecoder.decode(uri.path ?: "", "UTF-8") } catch (_: Exception) { uri.path ?: "" }
+            if (rawPath.isNotBlank()) {
+                val extRoot = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+                val storageIdx = rawPath.indexOf("/storage/")
+                if (storageIdx >= 0) {
+                    val candidate = rawPath.substring(storageIdx)
+                    if (File(candidate).exists()) return candidate
+                }
+                val sdcardIdx = rawPath.indexOf("/sdcard/")
+                if (sdcardIdx >= 0) {
+                    val candidate = extRoot + "/" + rawPath.substring(sdcardIdx + "/sdcard/".length)
+                    if (File(candidate).exists()) return candidate
+                }
+                val knownPrefixes = listOf(
+                    "/external_files/",
+                    "/external_storage_root/",
+                    "/external/",
+                    "/root/",
+                    "/root_path/",
+                    "/my_external_files/",
+                    "/file_share/"
+                )
+                for (prefix in knownPrefixes) {
+                    val idx = rawPath.indexOf(prefix)
+                    if (idx >= 0) {
+                        val rel = rawPath.substring(idx + prefix.length).trimStart('/')
+                        val direct = File("/$rel")
+                        if (direct.exists()) return direct.absolutePath
+                        val underExt = File(extRoot, rel)
+                        if (underExt.exists()) return underExt.absolutePath
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return null
+    }
+
+    private fun queryDataColumn(uri: Uri): String? {
+        return try {
+            context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex("_data")
+                    if (idx >= 0 && !cursor.isNull(idx)) cursor.getString(idx) else null
+                } else null
             }
         } catch (_: Exception) {
             null

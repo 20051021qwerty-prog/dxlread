@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
   <title>dxlread</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -71,7 +72,7 @@
                 <span id="label-font-size">字号（也支持 Ctrl+滚轮）</span>
                 <span id="val-font-size" class="settings-val">16px</span>
               </div>
-              <input id="range-font-size" type="range" min="12" max="32" step="1" value="16" />
+              <input id="range-font-size" type="range" min="12" max="36" step="1" value="16" />
             </div>
             <div class="settings-section">
               <div class="settings-row">
@@ -275,9 +276,16 @@
     </div>
   </div>
 
-  <!-- 图片放大灯箱 -->
+  <!-- 图片放大灯箱（支持双指缩放与单指拖动） -->
   <div id="lightbox" class="lightbox hidden">
-    <img id="lightbox-img" alt="预览图片" />
+    <div class="lightbox-toolbar">
+      <span id="lightbox-zoom-label" class="lightbox-zoom-label">100%</span>
+      <button id="btn-lightbox-reset" class="lightbox-btn" type="button" title="重置缩放">1:1</button>
+      <button id="btn-lightbox-close" class="lightbox-btn" type="button" title="关闭">✕</button>
+    </div>
+    <div id="lightbox-stage" class="lightbox-stage">
+      <img id="lightbox-img" alt="预览图片" draggable="false" />
+    </div>
   </div>
 
   <!-- 轻量提示 Toast -->

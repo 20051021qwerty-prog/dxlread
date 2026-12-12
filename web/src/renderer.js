@@ -344,7 +344,7 @@ export function parseMarkdown(source, docDir) {
     const resolved = toLocalAssetUrl(docDir, href || '');
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
     const altAttr = escapeHtml(text || '');
-    return `<img src="${escapeHtml(resolved)}" alt="${altAttr}"${titleAttr} data-raw-src="${escapeHtml(href || '')}" loading="lazy" />`;
+    return `<img src="${escapeHtml(resolved)}" alt="${altAttr}"${titleAttr} data-raw-src="${escapeHtml(href || '')}" referrerpolicy="no-referrer" loading="lazy" />`;
   };
 
   renderer.link = function ({ href, title, tokens }) {
@@ -365,12 +365,30 @@ export function parseMarkdown(source, docDir) {
 
   const cleanHtml = DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },
-    ADD_ATTR: ['data-task-index', 'data-copy-code', 'data-mermaid', 'data-math-idx', 'data-display', 'data-raw-math', 'data-raw-src', 'data-md-link', 'loading', 'contenteditable'],
+    ADD_ATTR: ['data-task-index', 'data-copy-code', 'data-mermaid', 'data-math-idx', 'data-display', 'data-raw-math', 'data-raw-src', 'data-md-link', 'loading', 'contenteditable', 'referrerpolicy'],
     ADD_TAGS: ['input'],
   });
 
+  // 同步重写 Markdown 中直接手写的原生 HTML <img src="...">（如 Typora 导出的带宽度图片）
+  const parserDoc = new DOMParser().parseFromString(`<div>${cleanHtml}</div>`, 'text/html');
+  const root = parserDoc.body.firstElementChild;
+  if (root) {
+    for (const img of root.querySelectorAll('img')) {
+      const existingRaw = img.getAttribute('data-raw-src');
+      const srcAttr = img.getAttribute('src') || '';
+      if (!existingRaw && srcAttr) {
+        img.setAttribute('data-raw-src', srcAttr);
+        const resolved = toLocalAssetUrl(docDir, srcAttr);
+        if (resolved) img.setAttribute('src', resolved);
+      }
+      if (!img.getAttribute('referrerpolicy')) {
+        img.setAttribute('referrerpolicy', 'no-referrer');
+      }
+    }
+  }
+
   return {
-    html: cleanHtml,
+    html: root ? root.innerHTML : cleanHtml,
     toc,
     mathItems,
     hasMath: mathItems.length > 0,

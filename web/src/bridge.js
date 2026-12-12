@@ -147,17 +147,16 @@ export function resolvePath(baseDir, rawSrc) {
 // 转为 WebView2/Android 拦截器可安全读取的虚拟 URL
 export function toLocalAssetUrl(docDir, rawSrc) {
   if (!rawSrc) return '';
-  const trimmed = rawSrc.trim();
+  let trimmed = rawSrc.trim();
+  if (trimmed.startsWith('<') && trimmed.endsWith('>')) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
   if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
   if (platform === 'browser') return trimmed;
 
   // Android SAF 目录 URI 下通过 dir + rel 交由原生 DocumentFile 解析
   if (platform === 'android' && docDir && /^content:\/\//i.test(docDir)) {
-    let cleanRel = trimmed;
-    if (cleanRel.startsWith('<') && cleanRel.endsWith('>')) {
-      cleanRel = cleanRel.slice(1, -1).trim();
-    }
-    cleanRel = cleanRel.split(/[?#]/)[0];
+    let cleanRel = trimmed.split(/[?#]/)[0];
     try {
       cleanRel = decodeURIComponent(cleanRel);
     } catch (_) {}
@@ -170,6 +169,11 @@ export function toLocalAssetUrl(docDir, rawSrc) {
       '&rel=' +
       encodeURIComponent(cleanRel)
     );
+  }
+
+  // Android 单文件 content:// 打开且未拿到目录路径时，保留原始相对路径以便原生做兜底或友好提示
+  if (platform === 'android' && !docDir && !trimmed.startsWith('/') && !/^file:\/\//i.test(trimmed)) {
+    return 'https://localfile.dxlread.local/file?rel=' + encodeURIComponent(trimmed);
   }
 
   const abs = resolvePath(docDir, trimmed);
