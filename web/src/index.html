@@ -108,6 +108,17 @@
                 <button id="btn-android-storage-grant" class="btn-primary-sm">授予全部文件权限</button>
               </div>
             </div>
+            <div id="settings-android-update-section" class="settings-section settings-divider hidden">
+              <div class="settings-label">软件版本与自动更新</div>
+              <div id="android-update-status" class="assoc-status">当前版本检测中…</div>
+              <div id="android-update-progress-wrap" class="update-progress-track hidden">
+                <div id="android-update-progress-bar" class="update-progress-fill"></div>
+              </div>
+              <div class="assoc-actions">
+                <button id="btn-android-check-update" class="btn-ghost-sm">检查更新</button>
+                <button id="btn-android-install-update" class="btn-primary-sm hidden">立即更新</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -122,6 +133,20 @@
       <div class="notice-actions">
         <button id="btn-reload-external" class="btn-primary-sm">重新加载</button>
         <button id="btn-dismiss-external" class="btn-ghost-sm">暂不加载</button>
+      </div>
+    </div>
+
+    <!-- Android 应用内更新提醒横幅 -->
+    <div id="update-banner" class="notice-bar update-banner hidden">
+      <div class="update-banner-main">
+        <span id="update-banner-text">发现新版本</span>
+        <div id="update-banner-progress-wrap" class="update-progress-track hidden">
+          <div id="update-banner-progress-bar" class="update-progress-fill"></div>
+        </div>
+      </div>
+      <div class="notice-actions">
+        <button id="btn-update-now" class="btn-primary-sm">立即更新</button>
+        <button id="btn-update-later" class="btn-ghost-sm">稍后</button>
       </div>
     </div>
 

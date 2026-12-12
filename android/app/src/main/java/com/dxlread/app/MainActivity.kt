@@ -41,9 +41,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var storageHelper: StorageHelper
     private lateinit var configRepo: ConfigRepository
+    private lateinit var appUpdater: AppUpdater
     private lateinit var assetLoader: WebViewAssetLoader
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val netExecutor = Executors.newSingleThreadExecutor()
 
     private var webReady = false
     private var hasUnsavedChanges = false
@@ -213,6 +215,7 @@ class MainActivity : AppCompatActivity() {
 
         storageHelper = StorageHelper(this)
         configRepo = ConfigRepository(this)
+        appUpdater = AppUpdater(this)
         lastStoragePermissionGranted = storageHelper.hasAllFilesAccess()
 
         assetLoader = WebViewAssetLoader.Builder()
@@ -259,10 +262,17 @@ class MainActivity : AppCompatActivity() {
             lastStoragePermissionGranted = nowGranted
             notifyStoragePermissionChanged()
         }
+        if (appUpdater.resumePendingInstallIfPermitted(this)) {
+            emitEvent(
+                "app-update-progress",
+                JSONObject().put("stage", "installing").put("percent", 100)
+            )
+        }
     }
 
     override fun onDestroy() {
         ioExecutor.shutdownNow()
+        netExecutor.shutdownNow()
         webView.apply {
             stopLoading()
             removeJavascriptInterface("AndroidBridge")
@@ -461,6 +471,7 @@ class MainActivity : AppCompatActivity() {
                             put("startupFiles", startup)
                             put("config", config)
                             put("storagePermission", storagePerm)
+                            put("appVersion", appUpdater.getCurrentVersionJson())
                             put("fileAssociation", JSONObject().apply {
                                 put("registered", true)
                                 put("defaultMatch", true)
@@ -673,6 +684,68 @@ class MainActivity : AppCompatActivity() {
                         }
                     } catch (e: Exception) {
                         sendResponse(req.id, false, null, e.message ?: "分享失败")
+                    }
+                }
+            }
+
+            "getAppVersion" -> {
+                sendResponse(req.id, true, appUpdater.getCurrentVersionJson())
+            }
+
+            "checkAppUpdate" -> {
+                netExecutor.execute {
+                    try {
+                        val info = appUpdater.checkForUpdate()
+                        sendResponse(req.id, true, info)
+                    } catch (e: Exception) {
+                        sendResponse(req.id, false, null, e.message ?: "检查更新失败")
+                    }
+                }
+            }
+
+            "downloadAndInstallUpdate" -> {
+                val apkUrl = req.payload.optString("apkUrl", "")
+                netExecutor.execute {
+                    try {
+                        val apkFile = appUpdater.downloadApk(apkUrl) { percent, downloaded, total ->
+                            emitEvent(
+                                "app-update-progress",
+                                JSONObject().apply {
+                                    put("stage", "downloading")
+                                    put("percent", percent)
+                                    put("downloadedBytes", downloaded)
+                                    put("totalBytes", total)
+                                }
+                            )
+                        }
+                        runOnUiThread {
+                            try {
+                                val launched = appUpdater.triggerInstall(this, apkFile)
+                                emitEvent(
+                                    "app-update-progress",
+                                    JSONObject().apply {
+                                        put("stage", if (launched) "installing" else "needPermission")
+                                        put("percent", 100)
+                                    }
+                                )
+                                sendResponse(
+                                    req.id,
+                                    true,
+                                    JSONObject().put("launched", launched)
+                                )
+                            } catch (e: Exception) {
+                                sendResponse(req.id, false, null, e.message ?: "无法调起安装程序")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        emitEvent(
+                            "app-update-progress",
+                            JSONObject().apply {
+                                put("stage", "error")
+                                put("message", e.message ?: "下载失败")
+                            }
+                        )
+                        sendResponse(req.id, false, null, e.message ?: "下载安装包失败")
                     }
                 }
             }

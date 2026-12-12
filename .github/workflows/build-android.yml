@@ -63,10 +63,23 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          gradle -p android assembleRelease --no-daemon --stacktrace
+          APP_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          if [ -n "$INPUT_TAG" ]; then
+            APP_VERSION_NAME="${INPUT_TAG#v}"
+          else
+            APP_VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "APP_VERSION_CODE=${APP_VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=${APP_VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "Building versionName=${APP_VERSION_NAME} (versionCode=${APP_VERSION_CODE})"
+          APP_VERSION_CODE="$APP_VERSION_CODE" APP_VERSION_NAME="$APP_VERSION_NAME" \
+            gradle -p android assembleRelease --no-daemon --stacktrace
 
-      - name: Prepare APK artifact
+      - name: Prepare APK and version.json
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
         run: |
           mkdir -p build-artifacts
           APK_FILE=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
@@ -75,37 +88,59 @@ jobs:
             exit 1
           fi
           cp "$APK_FILE" build-artifacts/dxlread-android-release.apk
+
+          if [ -n "$INPUT_TAG" ]; then
+            export RELEASE_TAG="$INPUT_TAG"
+          else
+            export RELEASE_TAG="latest"
+          fi
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
+
+          export COMMIT_MSG="$(git log -1 --pretty=%s | tr -d '\r\n')"
+          export SHORT_SHA="${GITHUB_SHA:0:7}"
+          export PUBLISHED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          export APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/dxlread-android-release.apk"
+
+          node -e '
+            const fs = require("fs");
+            const data = {
+              versionCode: Number(process.env.APP_VERSION_CODE),
+              versionName: process.env.APP_VERSION_NAME,
+              tag: process.env.RELEASE_TAG,
+              commit: process.env.SHORT_SHA,
+              publishedAt: process.env.PUBLISHED_AT,
+              notes: process.env.COMMIT_MSG || "常规更新与优化",
+              apkName: "dxlread-android-release.apk",
+              apkUrl: process.env.APK_URL
+            };
+            fs.writeFileSync("build-artifacts/version.json", JSON.stringify(data, null, 2) + "\n", "utf8");
+          '
+          cat build-artifacts/version.json
           ls -lh build-artifacts/dxlread-android-release.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: dxlread-android-apk
-          path: build-artifacts/dxlread-android-release.apk
+          path: |
+            build-artifacts/dxlread-android-release.apk
+            build-artifacts/version.json
           retention-days: 30
 
-      - name: Publish APK to GitHub Release
+      - name: Publish APK and version.json to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="latest"
-          fi
-
+          TAG="${RELEASE_TAG}"
           SHORT_SHA="${GITHUB_SHA:0:7}"
-          NOTES="自动构建的 dxlread Android 安装包（适配手机与平板，支持 Android 8.0+）。\n\n- 提交版本：\`${SHORT_SHA}\`\n- 直接点击下方 \`dxlread-android-release.apk\` 即可下载安装。"
+          NOTES="自动构建的 dxlread Android 安装包（适配手机与平板，支持 Android 8.0+）。\n\n- 版本号：\`v${APP_VERSION_NAME}\`（Build ${APP_VERSION_CODE}）\n- 提交版本：\`${SHORT_SHA}\`\n- 直接点击下方 \`dxlread-android-release.apk\` 下载安装，或直接在软件内自动更新。"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" build-artifacts/dxlread-android-release.apk --clobber
-            gh release edit "$TAG" --target "$GITHUB_SHA" --title "dxlread Android (${TAG})" --notes "$(printf '%b' "$NOTES")"
+            gh release upload "$TAG" build-artifacts/dxlread-android-release.apk build-artifacts/version.json --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --title "dxlread Android v${APP_VERSION_NAME} (${TAG})" --notes "$(printf '%b' "$NOTES")"
           else
-            gh release create "$TAG" build-artifacts/dxlread-android-release.apk \
+            gh release create "$TAG" build-artifacts/dxlread-android-release.apk build-artifacts/version.json \
               --target "$GITHUB_SHA" \
-              --title "dxlread Android (${TAG})" \
+              --title "dxlread Android v${APP_VERSION_NAME} (${TAG})" \
               --notes "$(printf '%b' "$NOTES")"
           fi

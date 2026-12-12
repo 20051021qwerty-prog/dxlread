@@ -71,10 +71,22 @@ const els = {
   androidStorageSection: $('settings-android-storage-section'),
   androidStorageStatus: $('android-storage-status'),
   btnAndroidStorageGrant: $('btn-android-storage-grant'),
+  androidUpdateSection: $('settings-android-update-section'),
+  androidUpdateStatus: $('android-update-status'),
+  androidUpdateProgressWrap: $('android-update-progress-wrap'),
+  androidUpdateProgressBar: $('android-update-progress-bar'),
+  btnAndroidCheckUpdate: $('btn-android-check-update'),
+  btnAndroidInstallUpdate: $('btn-android-install-update'),
   tabbar: $('tabbar'),
   extChangeBar: $('external-change-bar'),
   btnReloadExternal: $('btn-reload-external'),
   btnDismissExternal: $('btn-dismiss-external'),
+  updateBanner: $('update-banner'),
+  updateBannerText: $('update-banner-text'),
+  updateBannerProgressWrap: $('update-banner-progress-wrap'),
+  updateBannerProgressBar: $('update-banner-progress-bar'),
+  btnUpdateNow: $('btn-update-now'),
+  btnUpdateLater: $('btn-update-later'),
   searchBar: $('search-bar'),
   searchInput: $('search-input'),
   searchCount: $('search-count'),
@@ -1030,6 +1042,128 @@ function renderAndroidStorageStatus(info) {
   }
 }
 
+// === Android 应用内自动更新管理 ===
+const appUpdateState = {
+  currentVersionCode: 1,
+  currentVersionName: '1.0.0',
+  latest: null,
+  checking: false,
+  downloading: false,
+  dismissed: false,
+};
+
+function renderAndroidUpdateUi(messageOverride = '') {
+  if (!els.androidUpdateSection) return;
+  if (platform !== 'android') {
+    els.androidUpdateSection.classList.add('hidden');
+    return;
+  }
+  els.androidUpdateSection.classList.remove('hidden');
+
+  const cur = `v${appUpdateState.currentVersionName} (Build ${appUpdateState.currentVersionCode})`;
+  if (messageOverride) {
+    els.androidUpdateStatus.textContent = messageOverride;
+  } else if (appUpdateState.latest && appUpdateState.latest.hasUpdate) {
+    const l = appUpdateState.latest;
+    const noteText = l.notes ? ` · ${l.notes}` : '';
+    els.androidUpdateStatus.textContent = `当前 ${cur} → 发现新版 v${l.latestVersionName} (Build ${l.latestVersionCode})${noteText}`;
+  } else {
+    els.androidUpdateStatus.textContent = `当前版本：${cur}`;
+  }
+
+  const canInstall = !!(appUpdateState.latest && appUpdateState.latest.hasUpdate && !appUpdateState.downloading);
+  if (els.btnAndroidInstallUpdate) {
+    els.btnAndroidInstallUpdate.classList.toggle('hidden', !canInstall);
+  }
+  if (els.btnAndroidCheckUpdate) {
+    els.btnAndroidCheckUpdate.disabled = appUpdateState.checking || appUpdateState.downloading;
+    els.btnAndroidCheckUpdate.textContent = appUpdateState.checking ? '检查中…' : '检查更新';
+  }
+}
+
+function updateDownloadProgressUi(percent, text) {
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  if (els.updateBanner && !els.updateBanner.classList.contains('hidden')) {
+    els.updateBannerText.textContent = text;
+    els.updateBannerProgressWrap.classList.remove('hidden');
+    els.updateBannerProgressBar.style.width = pct + '%';
+  }
+  if (els.androidUpdateProgressWrap) {
+    els.androidUpdateProgressWrap.classList.remove('hidden');
+    els.androidUpdateProgressBar.style.width = pct + '%';
+  }
+  renderAndroidUpdateUi(text);
+}
+
+async function checkForAndroidUpdate(silent = false) {
+  if (platform !== 'android' || appUpdateState.checking || appUpdateState.downloading) return;
+  appUpdateState.checking = true;
+  if (!silent) renderAndroidUpdateUi('正在检查新版本…');
+  try {
+    const info = await invoke('checkAppUpdate', {});
+    if (!info) return;
+    appUpdateState.currentVersionCode = Number(info.currentVersionCode) || appUpdateState.currentVersionCode;
+    appUpdateState.currentVersionName = info.currentVersionName || appUpdateState.currentVersionName;
+    appUpdateState.latest = info;
+
+    if (info.hasUpdate) {
+      renderAndroidUpdateUi();
+      if (!appUpdateState.dismissed || !silent) {
+        const noteShort = info.notes ? `（${String(info.notes).slice(0, 36)}）` : '';
+        els.updateBannerText.textContent = `发现新版本 v${info.latestVersionName}${noteShort}`;
+        els.updateBannerProgressWrap.classList.add('hidden');
+        els.btnUpdateNow.disabled = false;
+        els.btnUpdateNow.textContent = '立即更新';
+        els.updateBanner.classList.remove('hidden');
+      }
+      if (!silent) showToast(`发现新版本 v${info.latestVersionName}`, 2400);
+    } else {
+      renderAndroidUpdateUi(`当前已是最新版本：v${appUpdateState.currentVersionName} (Build ${appUpdateState.currentVersionCode})`);
+      if (!silent) showToast('当前已是最新版本', 2000);
+    }
+  } catch (err) {
+    if (!silent) {
+      const msg = err?.message || String(err);
+      renderAndroidUpdateUi('检查更新失败：' + msg);
+      showToast('检查更新失败：' + msg, 3200);
+    }
+  } finally {
+    appUpdateState.checking = false;
+    if (els.btnAndroidCheckUpdate) {
+      els.btnAndroidCheckUpdate.disabled = appUpdateState.downloading;
+      els.btnAndroidCheckUpdate.textContent = '检查更新';
+    }
+  }
+}
+
+async function startAndroidUpdateDownload() {
+  if (platform !== 'android' || appUpdateState.downloading) return;
+  const apkUrl = appUpdateState.latest?.apkUrl || '';
+  appUpdateState.downloading = true;
+  els.updateBanner.classList.remove('hidden');
+  els.btnUpdateNow.disabled = true;
+  els.btnUpdateNow.textContent = '下载中…';
+  updateDownloadProgressUi(0, '正在下载新版本安装包 0%…');
+  closePopovers();
+
+  try {
+    const res = await invoke('downloadAndInstallUpdate', { apkUrl });
+    if (res && res.launched === false) {
+      showToast('请开启“允许安装未知应用”，开启后返回将自动继续安装', 4500);
+    }
+  } catch (err) {
+    const msg = err?.message || String(err);
+    els.btnUpdateNow.disabled = false;
+    els.btnUpdateNow.textContent = '重试更新';
+    els.updateBannerText.textContent = '下载失败：' + msg;
+    renderAndroidUpdateUi('更新下载失败：' + msg);
+    showToast('更新下载失败：' + msg, 3600);
+  } finally {
+    appUpdateState.downloading = false;
+    if (els.btnAndroidCheckUpdate) els.btnAndroidCheckUpdate.disabled = false;
+  }
+}
+
 // === 浮层关闭管理 ===
 function closePopovers() {
   els.exportMenu.classList.add('hidden');
@@ -1289,6 +1423,28 @@ function bindEvents() {
       invoke('requestStoragePermission', {}).catch((err) => {
         showToast('打开权限设置失败：' + (err.message || err), 3000);
       });
+    });
+  }
+
+  if (els.btnAndroidCheckUpdate) {
+    els.btnAndroidCheckUpdate.addEventListener('click', () => {
+      checkForAndroidUpdate(false);
+    });
+  }
+  if (els.btnAndroidInstallUpdate) {
+    els.btnAndroidInstallUpdate.addEventListener('click', () => {
+      startAndroidUpdateDownload();
+    });
+  }
+  if (els.btnUpdateNow) {
+    els.btnUpdateNow.addEventListener('click', () => {
+      startAndroidUpdateDownload();
+    });
+  }
+  if (els.btnUpdateLater) {
+    els.btnUpdateLater.addEventListener('click', () => {
+      appUpdateState.dismissed = true;
+      els.updateBanner.classList.add('hidden');
     });
   }
 
@@ -1866,6 +2022,32 @@ function bindEvents() {
     }
   });
 
+  onNativeEvent('app-update-progress', (data) => {
+    if (!data) return;
+    if (data.stage === 'downloading') {
+      const pct = Number(data.percent);
+      const sizeStr = data.totalBytes > 0
+        ? `${formatBytes(data.downloadedBytes)} / ${formatBytes(data.totalBytes)}`
+        : formatBytes(data.downloadedBytes || 0);
+      const label = pct >= 0
+        ? `正在下载更新 ${pct}%（${sizeStr}）`
+        : `正在下载更新（${sizeStr}）`;
+      updateDownloadProgressUi(pct >= 0 ? pct : 30, label);
+    } else if (data.stage === 'installing') {
+      updateDownloadProgressUi(100, '下载完成，正在调起系统安装…');
+      els.btnUpdateNow.disabled = false;
+      els.btnUpdateNow.textContent = '重新安装';
+    } else if (data.stage === 'needPermission') {
+      updateDownloadProgressUi(100, '请先开启“允许安装未知应用”权限，返回后自动安装');
+      els.btnUpdateNow.disabled = false;
+      els.btnUpdateNow.textContent = '继续安装';
+    } else if (data.stage === 'error') {
+      els.btnUpdateNow.disabled = false;
+      els.btnUpdateNow.textContent = '重试更新';
+      renderAndroidUpdateUi('更新下载失败：' + (data.message || '请检查网络'));
+    }
+  });
+
   // Android 软键盘高度同步（避免遮挡编辑器与快捷格式栏）
   if (window.visualViewport) {
     const syncViewportHeight = () => {
@@ -1965,6 +2147,12 @@ async function bootstrap() {
     renderAssocStatus(initData?.fileAssociation);
     if (platform === 'android') {
       renderAndroidStorageStatus(initData?.storagePermission);
+      if (initData?.appVersion) {
+        appUpdateState.currentVersionCode = Number(initData.appVersion.versionCode) || 1;
+        appUpdateState.currentVersionName = initData.appVersion.versionName || '1.0.0';
+      }
+      renderAndroidUpdateUi();
+      setTimeout(() => { checkForAndroidUpdate(true); }, 1500);
     }
 
     const startupFiles = (initData && initData.startupFiles) || [];

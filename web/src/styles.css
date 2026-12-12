@@ -1496,6 +1496,37 @@ mark.search-hit.current {
   font-size: 12px;
 }
 
+/* 应用内更新横幅与进度条 */
+.update-banner {
+  background: var(--bg-active);
+  border-bottom-color: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.update-banner-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.18s ease;
+}
+
 /* === Toast 提示 === */
 .toast {
   position: fixed;
